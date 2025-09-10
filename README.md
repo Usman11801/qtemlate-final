@@ -25,16 +25,23 @@ A drag-and-drop quiz creator and delivery platform built with React and Firebase
 
 2. Install dependencies
    
-4. Create a `.env` in the project root with your Firebase config:
+4. Create a `.env` in the project root with your API keys:
 
    ```bash
-   REACT_APP_FIREBASE_API_KEY=AIzaSyC4Y-o_TcGwXgXVFEEI92GbO0jzOXyXwec
-   REACT_APP_FIREBASE_AUTH_DOMAIN=oursystem3-14baf.firebaseapp.com
-   REACT_APP_FIREBASE_PROJECT_ID=oursystem3-14baf
-   REACT_APP_FIREBASE_STORAGE_BUCKET=oursystem3-14baf.firebasestorage.app
-   REACT_APP_FIREBASE_MESSAGING_SENDER_ID=507049315874
-   REACT_APP_FIREBASE_APP_ID=1:507049315874:web:61adb203371964fdec847b
-   REACT_APP_FIREBASE_MEASUREMENT_ID=G-GE8P9NWEJC
+   # Firebase Configuration
+   REACT_APP_FIREBASE_API_KEY=your_firebase_api_key
+   REACT_APP_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
+   REACT_APP_FIREBASE_PROJECT_ID=your_project_id
+   REACT_APP_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
+   REACT_APP_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+   REACT_APP_FIREBASE_APP_ID=your_app_id
+   REACT_APP_FIREBASE_MEASUREMENT_ID=your_measurement_id
+   
+   # OpenAI API Key for AI Assistant
+   REACT_APP_OPENAI_API_KEY=your_openai_api_key_here
+   
+   # SendGrid API Key for email functionality (in functions/.env)
+   SENDGRID_API_KEY=your_sendgrid_api_key_here
    ```
 
 5. Start the development server
