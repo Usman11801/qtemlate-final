@@ -55,14 +55,21 @@ const ChatBox = ({ formId, onClose, onQuestionsAdded }) => {
           const userDoc = await getDoc(doc(db, "users", user.uid));
           if (userDoc.exists()) {
             const userData = userDoc.data();
+            const used = userData.aiRequestsUsed || 0;
+            const limit = userData.isPremium ? 999 : 2;
+            const exceeded = used >= limit;
+            
+            console.log("Loading user quota:", { used, limit, isPremium: userData.isPremium, exceeded });
+            
             setUserQuota({
-              used: userData.aiRequestsUsed || 0,
-              limit: userData.isPremium ? 999 : 2,
+              used,
+              limit,
               isPremium: userData.isPremium || false
             });
-            setQuotaExceeded((userData.aiRequestsUsed || 0) >= (userData.isPremium ? 999 : 2));
+            setQuotaExceeded(exceeded);
           } else {
             // Create new user document
+            console.log("Creating new user document with quota: 0/2");
             await setDoc(doc(db, "users", user.uid), {
               aiRequestsUsed: 0,
               isPremium: false,
@@ -112,6 +119,21 @@ const ChatBox = ({ formId, onClose, onQuestionsAdded }) => {
 
     return () => unsubscribe();
   }, [formId, lastMessageTimestamp]);
+
+  // Reset quota for testing (remove in production)
+  const resetQuota = async () => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, "users", user.uid), {
+        aiRequestsUsed: 0
+      });
+      setUserQuota(prev => ({ ...prev, used: 0 }));
+      setQuotaExceeded(false);
+      console.log("Quota reset to 0/2");
+    } catch (error) {
+      console.error("Error resetting quota:", error);
+    }
+  };
 
   const clearChat = async () => {
     if (!window.confirm("Are you sure you want to clear all chat messages?")) return;
@@ -330,12 +352,19 @@ const ChatBox = ({ formId, onClose, onQuestionsAdded }) => {
     
     try {
       const newUsed = userQuota.used + 1;
+      console.log("Updating quota:", { current: userQuota.used, new: newUsed, limit: userQuota.limit });
+      
       await updateDoc(doc(db, "users", user.uid), {
         aiRequestsUsed: newUsed
       });
       
-      setUserQuota(prev => ({ ...prev, used: newUsed }));
-      setQuotaExceeded(newUsed >= userQuota.limit);
+      setUserQuota(prev => {
+        const updated = { ...prev, used: newUsed };
+        const exceeded = newUsed >= updated.limit;
+        console.log("Quota updated:", { used: newUsed, limit: updated.limit, exceeded });
+        setQuotaExceeded(exceeded);
+        return updated;
+      });
     } catch (error) {
       console.error("Error updating user quota:", error);
     }
@@ -351,7 +380,8 @@ const ChatBox = ({ formId, onClose, onQuestionsAdded }) => {
     }
 
     // Check quota limit
-    if (quotaExceeded) {
+    console.log("Quota check:", { used: userQuota.used, limit: userQuota.limit, exceeded: userQuota.used >= userQuota.limit });
+    if (userQuota.used >= userQuota.limit) {
       return "Your free quota is finished! You've used all 2 free AI requests. Please upgrade to Premium for unlimited access.";
     }
 
@@ -1677,12 +1707,22 @@ Example structure:
                 </div>
               )}
             </div>
-            {!userQuota.isPremium && (
-              <button className="flex items-center space-x-1 px-3 py-1 bg-gradient-to-r from-yellow-400 to-yellow-500 text-white text-xs font-medium rounded-full hover:from-yellow-500 hover:to-yellow-600 transition-all">
-                <Crown size={14} />
-                <span>Upgrade</span>
+            <div className="flex items-center space-x-2">
+              {!userQuota.isPremium && (
+                <button className="flex items-center space-x-1 px-3 py-1 bg-gradient-to-r from-yellow-400 to-yellow-500 text-white text-xs font-medium rounded-full hover:from-yellow-500 hover:to-yellow-600 transition-all">
+                  <Crown size={14} />
+                  <span>Upgrade</span>
+                </button>
+              )}
+              {/* Reset button for testing - remove in production */}
+              <button 
+                onClick={resetQuota}
+                className="px-2 py-1 bg-red-500 text-white text-xs rounded hover:bg-red-600 transition-colors"
+                title="Reset quota (testing only)"
+              >
+                Reset
               </button>
-            )}
+            </div>
           </div>
           {quotaExceeded && (
             <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded-lg">
