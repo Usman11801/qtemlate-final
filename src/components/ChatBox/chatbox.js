@@ -10,14 +10,18 @@ import {
   where,
   doc,
   getDoc,
-  setDoc
+  setDoc,
+  updateDoc
 } from "firebase/firestore";
 import { ref, uploadString, getDownloadURL } from "firebase/storage";
-import { Sparkles, Send, Bot, User, Trash2, Loader } from "lucide-react";
+import { Sparkles, Send, Bot, User, Trash2, Loader, Crown, AlertCircle } from "lucide-react";
 import ReactMarkdown from 'react-markdown';
 import { db, storage } from "../../firebase";
+import { useAuthState } from "react-firebase-hooks/auth";
+import { auth } from "../../firebase";
 
 const ChatBox = ({ formId, onClose, onQuestionsAdded }) => {
+  const [user, loadingAuth] = useAuthState(auth);
   const [inputValue, setInputValue] = useState("");
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -31,6 +35,8 @@ const ChatBox = ({ formId, onClose, onQuestionsAdded }) => {
   });
   const [requestCount, setRequestCount] = useState(0);
   const [lastRequestTime, setLastRequestTime] = useState(0);
+  const [userQuota, setUserQuota] = useState({ used: 0, limit: 2, isPremium: false });
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
   const messagesEndRef = useRef(null);
 
   // Rate limiting
@@ -40,6 +46,39 @@ const ChatBox = ({ formId, onClose, onQuestionsAdded }) => {
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, []);
+
+  // Load user quota on component mount
+  useEffect(() => {
+    const loadUserQuota = async () => {
+      if (user) {
+        try {
+          const userDoc = await getDoc(doc(db, "users", user.uid));
+          if (userDoc.exists()) {
+            const userData = userDoc.data();
+            setUserQuota({
+              used: userData.aiRequestsUsed || 0,
+              limit: userData.isPremium ? 999 : 2,
+              isPremium: userData.isPremium || false
+            });
+            setQuotaExceeded((userData.aiRequestsUsed || 0) >= (userData.isPremium ? 999 : 2));
+          } else {
+            // Create new user document
+            await setDoc(doc(db, "users", user.uid), {
+              aiRequestsUsed: 0,
+              isPremium: false,
+              createdAt: serverTimestamp()
+            });
+            setUserQuota({ used: 0, limit: 2, isPremium: false });
+            setQuotaExceeded(false);
+          }
+        } catch (error) {
+          console.error("Error loading user quota:", error);
+        }
+      }
+    };
+
+    loadUserQuota();
+  }, [user]);
 
   useEffect(() => {
     scrollToBottom();
@@ -285,9 +324,36 @@ const ChatBox = ({ formId, onClose, onQuestionsAdded }) => {
     return !inappropriatePatterns.some(pattern => pattern.test(content));
   };
 
+  // Update user quota after successful AI request
+  const updateUserQuota = async () => {
+    if (!user) return;
+    
+    try {
+      const newUsed = userQuota.used + 1;
+      await updateDoc(doc(db, "users", user.uid), {
+        aiRequestsUsed: newUsed
+      });
+      
+      setUserQuota(prev => ({ ...prev, used: newUsed }));
+      setQuotaExceeded(newUsed >= userQuota.limit);
+    } catch (error) {
+      console.error("Error updating user quota:", error);
+    }
+  };
+
   const getChatbotResponse = async (userMessage) => {
     const OPENAI_API_KEY = process.env.REACT_APP_OPENAI_API_KEY;
     if (!OPENAI_API_KEY) return "Error: API key not configured.";
+
+    // Check if user is authenticated
+    if (!user) {
+      return "Please sign in to use the AI assistant.";
+    }
+
+    // Check quota limit
+    if (quotaExceeded) {
+      return "Your free quota is finished! You've used all 2 free AI requests. Please upgrade to Premium for unlimited access.";
+    }
 
     // Sanitize user input
     const sanitizedMessage = sanitizeInput(userMessage);
@@ -1500,6 +1566,9 @@ Example structure:
         return `${responseContent}\n\nI couldn't generate the proper structure. Please try again with more specific details.`;
       }
       
+      // Update user quota after successful response
+      await updateUserQuota();
+      
       return responseContent;
     } catch (error) {
       console.error("Error fetching OpenAI API:", error);
@@ -1551,6 +1620,20 @@ Example structure:
     }
   };
 
+  // Show loading state while checking authentication
+  if (loadingAuth) {
+    return (
+      <div className="w-full h-full bg-white rounded-lg shadow-lg overflow-hidden flex flex-col">
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center">
+            <Loader className="animate-spin mx-auto mb-4 text-blue-600" size={40} />
+            <p className="text-gray-600">Loading AI Assistant...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="w-full h-full bg-white rounded-lg shadow-lg overflow-hidden flex flex-col">
       <div className="bg-gradient-to-r from-blue-600 to-blue-700 p-4 flex justify-between items-center">
@@ -1575,6 +1658,42 @@ Example structure:
           </button>
         </div>
       </div>
+      
+      {/* Quota Display */}
+      {user && (
+        <div className="px-4 py-2 bg-gray-50 border-b">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <div className="flex items-center space-x-1">
+                <Bot size={16} className="text-blue-600" />
+                <span className="text-sm font-medium text-gray-700">
+                  AI Requests: {userQuota.used}/{userQuota.limit}
+                </span>
+              </div>
+              {quotaExceeded && (
+                <div className="flex items-center space-x-1 text-red-600">
+                  <AlertCircle size={16} />
+                  <span className="text-sm font-medium">Quota Exceeded</span>
+                </div>
+              )}
+            </div>
+            {!userQuota.isPremium && (
+              <button className="flex items-center space-x-1 px-3 py-1 bg-gradient-to-r from-yellow-400 to-yellow-500 text-white text-xs font-medium rounded-full hover:from-yellow-500 hover:to-yellow-600 transition-all">
+                <Crown size={14} />
+                <span>Upgrade</span>
+              </button>
+            )}
+          </div>
+          {quotaExceeded && (
+            <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded-lg">
+              <p className="text-sm text-red-700">
+                Your free quota is finished! You've used all 2 free AI requests. 
+                <span className="font-medium"> Please upgrade to Premium for unlimited access.</span>
+              </p>
+            </div>
+          )}
+        </div>
+      )}
       
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.length === 0 && (
